@@ -119,8 +119,38 @@ func TestUnofferedCombatRetryDoesNotStarveTraining(t *testing.T) {
 	if !hasKind(filterCombatRecoveryBlocked([]Objective{{Kind: KindTrain, Level: 25}}, known), KindTrain) {
 		t.Fatal("an unoffered retry marker blocked Train while combat preparation still needs readiness")
 	}
-	if hasKind(filterCombatRecoveryBlocked([]Objective{{Kind: KindTrain, Level: 25}, heal}, known), KindTrain) {
-		t.Fatal("an offered retry should still take precedence over another Train rung")
+	if !hasKind(filterCombatRecoveryBlocked([]Objective{{Kind: KindTrain, Level: 25}, heal}, known), KindTrain) {
+		t.Fatal("an offered stale retry blocked Train while combat preparation still needs readiness")
+	}
+}
+
+// An open quantified loss outranks an older retry marker even when that retry
+// is offered. Combat preparation keeps steering to the training area while the
+// loss owes readiness, so withholding Train there ping-ponged Route 2 ↔ Pewter
+// for 400 rounds: a Pewter Gym retry was still marked after Brock was lost
+// again under the badge progress objective (run-2j5g11phd8pjw1jajaps727tzj,
+// triage:11ccda57d2e9ebf7 / triage:f8ffd5ad7a102da2).
+func TestOpenCombatLossOutranksOfferedStaleRetry(t *testing.T) {
+	known := NewKnowledge(nil)
+	gym := Objective{Kind: KindGym, Place: "pewter gym"}
+	known.Failures[combatRetryReadyKey(gym)] = Failure{Objective: gym.String(), Times: 1, ReadinessTarget: 76}
+	badge := Objective{Kind: KindProgress, Progress: "boulder_badge"}
+	known.Failures[combatLossFailureKey(badge)] = Failure{Objective: badge.String(), Times: 1, ReadinessBaseline: 84, ReadinessTarget: 104}
+
+	journey := Objective{Kind: KindGoTo, Place: "pewter gym", Flee: true}
+	offered := []Objective{{Kind: KindTrain, Level: 23}, journey}
+	out := filterCombatRecoveryBlocked(offered, known)
+	if !hasKind(out, KindTrain) {
+		t.Fatalf("stale gym retry withheld Train while the Brock loss owes readiness: %+v", out)
+	}
+	for _, o := range out {
+		if strings.Contains(o.Note, "retry due") {
+			t.Fatalf("journey advertised a retry while preparation is owed: %+v", o)
+		}
+	}
+	obs := Observation{HasGrass: true, PartyCount: 1, Party: []PartyMon{{Level: 21, HP: 63, MaxHP: 63}}}
+	if prep, ok := combatPreparationObjective(obs, out, known); !ok || prep.Kind != KindTrain {
+		t.Fatalf("combat preparation = %v %v, want the offered Train", prep, ok)
 	}
 }
 
