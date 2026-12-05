@@ -45,6 +45,14 @@ func proactiveChallengePreparationObjective(
 			if objective, ok := preparationTrainingObjective(obs, offered, ceiling); ok {
 				return objective, assessment, true
 			}
+			// A due combat retry withholds Train wherever its fight is offered,
+			// destination included: travelling "to train" there only commutes
+			// between habitats forever (Pikachu L11 ping-ponged Viridian
+			// Forest <-> Route 2 beside a due Pewter Gym retry,
+			// run-10wnykg8h14f7148vx21ccn44o). The retry owns the next step.
+			if _, due := combatRetryDue(offered, known); due {
+				continue
+			}
 			if journey, _, ok := bestKnownTrainingJourney(obs, known, offered); ok {
 				return journey, assessment, true
 			}

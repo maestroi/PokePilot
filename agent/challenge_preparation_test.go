@@ -84,6 +84,49 @@ func TestProactiveChallengePreparationRoutesToSelectedTrainingArea(t *testing.T)
 	}
 }
 
+// A due combat retry withholds Train wherever its fight is offered, so a
+// proactive training journey would arrive at another Train-less menu and send
+// the party back: run-10wnykg8h14f7148vx21ccn44o commuted between two
+// habitats for hundreds of rounds. The retry owns the next step instead.
+func TestProactiveChallengePreparationDoesNotCommuteBesideDueRetry(t *testing.T) {
+	current := LocationID("current")
+	training := LocationID("training")
+	known := NewKnowledge(&KnowledgeTopology{Adjacency: map[LocationID][]LocationID{
+		current:  {training},
+		training: {current},
+	}})
+	known.TrainingAreas[training] = TrainingAreaKnowledge{
+		Location: training, Place: "training route", MinLevel: 12, MaxLevel: 15,
+	}
+	gym := Objective{Kind: KindGym, Place: "test gym"}
+	known.Failures[combatRetryReadyKey(gym)] = Failure{Times: 3}
+	obs := Observation{
+		Location: PlaceID(current),
+		Party:    []PartyMon{{Species: "testmon", Level: 8, HP: 30, MaxHP: 30}},
+		TrainingAreaChoices: []TrainingAreaAssessment{{
+			Place: "training route", Location: training, Selected: true, Routable: true,
+			Estimate: TrainingEstimate{
+				CurrentLevel: 8, TargetLevel: 12, XPPerEncounter: 100,
+				EstimatedEncounters: 8, SessionBudget: 20, Viability: TrainingViable, Method: TrainingDirect,
+			},
+			TotalCost: 900,
+		}},
+	}
+	challenge := Objective{Kind: KindProgress, Progress: redProgressBoulderBadge}
+	offered := []Objective{
+		challenge,
+		{Kind: KindGoTo, Place: "test gym"},
+		{Kind: KindGoTo, Place: "training route", Flee: true},
+	}
+	readiness := []ChallengeReadiness{{
+		Objective: challenge.Key(), Action: ChallengeTrain,
+		CurrentReadiness: 32, TargetReadiness: 56,
+	}}
+	if got, _, ok := proactiveChallengePreparationObjective(obs, offered, readiness, known); ok {
+		t.Fatalf("preparation = %v, want no training journey while the gym retry is due", got)
+	}
+}
+
 func TestProactiveChallengePreparationHealsBeforeChallenge(t *testing.T) {
 	challenge := Objective{Kind: KindGym, Place: "test gym"}
 	heal := Objective{Kind: KindHeal, Place: "test pokemon center"}
