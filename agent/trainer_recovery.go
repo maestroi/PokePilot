@@ -772,6 +772,16 @@ func combatRetryMatchesObjective(ready map[ObjectiveKey]bool, o Objective) bool 
 
 func filterCombatRecoveryBlocked(out []Objective, known *Knowledge) []Objective {
 	retryKeys := combatRetryKeys(known)
+	// A quantified loss still in loss mode owes readiness (offer time already
+	// demoted unready retries and released met targets). Its campaign outranks
+	// any retry marker: combatPreparationObjective keeps steering to training
+	// while it is open, so letting an older retry withhold Train deadlocks the
+	// two. A stale Pewter Gym retry withheld every Train on Route 2 while a
+	// newer Brock loss (recorded under the badge progress objective) kept
+	// sending the party back there (run-2j5g11phd8pjw1jajaps727tzj).
+	if combatPreparationFor(known, Observation{}).Target > 0 {
+		retryKeys = nil
+	}
 	// A retry withholds further training only while it is actually offered. A
 	// marker whose objective is not on the menu cannot be tested now, and must
 	// not starve a later combat-loss campaign of its only recovery path.
