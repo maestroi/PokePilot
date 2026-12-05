@@ -112,6 +112,18 @@ func componentSetAt(g *Graph, mapID uint8, x, y int) []int {
 	return g.expandComponents(mapID, standingComponentAt(g, mapID, x, y))
 }
 
+// StandingComponents reports the routing component id(s) at (x,y) on mapID,
+// or nil when the graph has no component evidence for that tile. The ids are
+// opaque: callers may only compare them for equality. They reflect any
+// topology overlay (static obstacles, live geometry) the graph carries, which
+// a raw ROM-grid flood does not.
+func (g *Graph) StandingComponents(mapID uint8, x, y int) []int {
+	if g == nil {
+		return nil
+	}
+	return standingComponentAt(g, mapID, x, y)
+}
+
 // EdgeEntrySharesComponentWith reports whether crossing e lands in the same
 // walkable component as (x,y) on e.To. known is false when the graph has no
 // component evidence for either side; callers should preserve their previous

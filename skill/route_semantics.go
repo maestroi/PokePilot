@@ -749,11 +749,18 @@ func grassRouteBlock(g *world.Graph, prereqs world.RoutePrerequisites, cur uint8
 		return nil
 	}
 	comps := world.Components(grid)
-	tried := map[int]bool{}
+	// One representative per component, keyed by both the raw ROM-grid flood
+	// and the router's own components: the router's topology overlays
+	// (boulders at their ROM homes, opened switch doors) can split one raw
+	// component into pockets. Keying on the raw flood alone let an unreachable
+	// pocket's cell stand in for the whole cave, so a player standing on an
+	// encounter tile was told the habitat had no route (Victory Road 1F,
+	// run-ib9smf1mzpcih).
+	tried := map[string]bool{}
 	var preferred *world.RouteBlockedError
 	var fallback error
 	for _, c := range grass {
-		comp := comps[c.y][c.x]
+		comp := fmt.Sprint(comps[c.y][c.x], g.StandingComponents(mapID, c.x, c.y))
 		if tried[comp] {
 			continue
 		}
