@@ -770,7 +770,10 @@ func combatRetryMatchesObjective(ready map[ObjectiveKey]bool, o Objective) bool 
 	return false
 }
 
-func filterCombatRecoveryBlocked(out []Objective, known *Knowledge) []Objective {
+// combatRetryDue reports that a retry-ready combat marker matches an offered
+// objective, so filterCombatRecoveryBlocked withholds Train on this menu. The
+// retryKeys it returns are the markers still in force.
+func combatRetryDue(out []Objective, known *Knowledge) (map[ObjectiveKey]bool, bool) {
 	retryKeys := combatRetryKeys(known)
 	// A quantified loss still in loss mode owes readiness (offer time already
 	// demoted unready retries and released met targets). Its campaign outranks
@@ -780,18 +783,21 @@ func filterCombatRecoveryBlocked(out []Objective, known *Knowledge) []Objective 
 	// newer Brock loss (recorded under the badge progress objective) kept
 	// sending the party back there (run-2j5g11phd8pjw1jajaps727tzj).
 	if combatPreparationFor(known, Observation{}).Target > 0 {
-		retryKeys = nil
+		return nil, false
 	}
 	// A retry withholds further training only while it is actually offered. A
 	// marker whose objective is not on the menu cannot be tested now, and must
 	// not starve a later combat-loss campaign of its only recovery path.
-	retryDue := false
 	for _, o := range out {
 		if combatRetryMatchesObjective(retryKeys, o) {
-			retryDue = true
-			break
+			return retryKeys, true
 		}
 	}
+	return retryKeys, false
+}
+
+func filterCombatRecoveryBlocked(out []Objective, known *Knowledge) []Objective {
+	retryKeys, retryDue := combatRetryDue(out, known)
 	ppDue := ppRecoveryDue(out)
 	filtered := make([]Objective, 0, len(out))
 	for _, o := range out {
