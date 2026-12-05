@@ -99,7 +99,8 @@ func finalizeTrainingAreaCost(assessment *TrainingAreaAssessment) {
 	if assessment == nil || !assessment.Routable {
 		return
 	}
-	if assessment.Estimate.Viability == TrainingOutsideBudget || assessment.Estimate.Viability == TrainingSatisfied {
+	if assessment.Estimate.Viability == TrainingSatisfied ||
+		(assessment.Estimate.Viability == TrainingOutsideBudget && !trainingSessionExecutable(assessment.Estimate, nil)) {
 		return
 	}
 	total := assessment.TravelCost + assessment.Estimate.EstimatedEncounters*trainingAreaEncounterCost
@@ -114,23 +115,49 @@ func finalizeTrainingAreaCost(assessment *TrainingAreaAssessment) {
 	assessment.TotalCost = total
 }
 
-func trainingAreaUsable(assessment TrainingAreaAssessment) bool {
-	return assessment.Routable &&
-		assessment.Estimate.Viability != TrainingOutsideBudget &&
-		assessment.Estimate.Viability != TrainingSatisfied &&
-		assessment.Estimate.XPPerEncounter > 0
+// trainingAreaUsable reports that arriving at the area would offer Train: the
+// same contract leadTrainingSessionOfferable applies locally. While a combat
+// loss owes readiness, an outside-budget band whose next level fits one
+// session is a legitimate (multi-session) campaign leg. Rejecting it here
+// while the local offer accepts it made a town judge preparation "exhausted",
+// waive the readiness target and withhold the very Train that grass offered:
+// Koffing L17 then commuted between Pewter and Viridian for 400 rounds
+// beside a Brock retry it kept declining (triage:1eeeb6df3daa9ca2).
+func trainingAreaUsable(assessment TrainingAreaAssessment, owesReadiness bool) bool {
+	if !assessment.Routable || assessment.Estimate.Viability == TrainingSatisfied ||
+		assessment.Estimate.XPPerEncounter == 0 {
+		return false
+	}
+	if assessment.Estimate.Viability != TrainingOutsideBudget {
+		return true
+	}
+	return owesReadiness && trainingSessionExecutable(assessment.Estimate, nil)
 }
 
-func rankTrainingAreaAssessments(in []TrainingAreaAssessment) []TrainingAreaAssessment {
+// trainingAreaTier orders usable areas: in-budget habitats before
+// campaign-only multi-session bands.
+func trainingAreaTier(assessment TrainingAreaAssessment, owesReadiness bool) int {
+	switch {
+	case !trainingAreaUsable(assessment, owesReadiness):
+		return 2
+	case assessment.Estimate.Viability == TrainingOutsideBudget:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func rankTrainingAreaAssessments(in []TrainingAreaAssessment, owesReadiness bool) []TrainingAreaAssessment {
 	out := append([]TrainingAreaAssessment(nil), in...)
 	for i := range out {
 		out[i].Selected = false
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		left, right := trainingAreaUsable(out[i]), trainingAreaUsable(out[j])
-		if left != right {
-			return left
+		leftTier, rightTier := trainingAreaTier(out[i], owesReadiness), trainingAreaTier(out[j], owesReadiness)
+		if leftTier != rightTier {
+			return leftTier < rightTier
 		}
+		left := leftTier < 2
 		if left && out[i].TotalCost != out[j].TotalCost {
 			return out[i].TotalCost < out[j].TotalCost
 		}
@@ -143,7 +170,7 @@ func rankTrainingAreaAssessments(in []TrainingAreaAssessment) []TrainingAreaAsse
 		return out[i].Place < out[j].Place
 	})
 	for i := range out {
-		if trainingAreaUsable(out[i]) {
+		if trainingAreaUsable(out[i], owesReadiness) {
 			out[i].Selected = true
 			break
 		}
@@ -293,5 +320,5 @@ func redTrainingAreaAssessments(m *emu.Emu, romData []byte, obs Observation, kno
 		}
 		out = append(out, assessment)
 	}
-	return rankTrainingAreaAssessments(out)
+	return rankTrainingAreaAssessments(out, owesCombatReadiness(known, obs))
 }
