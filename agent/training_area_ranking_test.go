@@ -24,7 +24,7 @@ func TestTrainingAreaRankingRejectsUnsafeHighXPArea(t *testing.T) {
 	unsafe.Estimate.XPPerEncounter = 900
 	safe := testTrainingAreaAssessment("route 15", "route15", 5, 100, 100, TrainingDirect, TrainingViable)
 
-	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{unsafe, safe})
+	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{unsafe, safe}, false)
 	if len(ranked) != 2 || ranked[0].Place != "route 15" || !ranked[0].Selected {
 		t.Fatalf("ranking = %+v, want safe viable area selected", ranked)
 	}
@@ -37,7 +37,7 @@ func TestTrainingAreaRankingBalancesXPAgainstTravelAndRecovery(t *testing.T) {
 	near := testTrainingAreaAssessment("near grass", "near", 6, 50, 100, TrainingDirect, TrainingViable)
 	better := testTrainingAreaAssessment("better grass", "better", 3, 150, 100, TrainingDirect, TrainingViable)
 
-	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{near, better})
+	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{near, better}, false)
 	if ranked[0].Place != "better grass" || !ranked[0].Selected {
 		t.Fatalf("ranking = %+v, want materially better XP area to justify extra travel", ranked)
 	}
@@ -50,7 +50,7 @@ func TestTrainingAreaRankingAccountsForSwitchTrainingCost(t *testing.T) {
 	direct := testTrainingAreaAssessment("direct grass", "direct", 4, 100, 100, TrainingDirect, TrainingViable)
 	switching := testTrainingAreaAssessment("switch grass", "switch", 4, 100, 100, TrainingSwitch, TrainingViable)
 
-	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{switching, direct})
+	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{switching, direct}, false)
 	if ranked[0].Place != "direct grass" {
 		t.Fatalf("ranking = %+v, want direct area to win otherwise-equal switch overhead", ranked)
 	}
@@ -62,7 +62,7 @@ func TestTrainingAreaRankingPenalizesMissingRecoveryHub(t *testing.T) {
 	noHub.RecoveryKnown = false
 	finalizeTrainingAreaCost(&noHub)
 
-	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{noHub, safeHub})
+	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{noHub, safeHub}, false)
 	if ranked[0].Place != "with center" {
 		t.Fatalf("ranking = %+v, want sustainable area with known recovery", ranked)
 	}
@@ -72,7 +72,7 @@ func TestTrainingAreaRankingTieBreaksDeterministically(t *testing.T) {
 	zeta := testTrainingAreaAssessment("zeta", "z", 4, 100, 100, TrainingDirect, TrainingViable)
 	alpha := testTrainingAreaAssessment("alpha", "a", 4, 100, 100, TrainingDirect, TrainingViable)
 
-	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{zeta, alpha})
+	ranked := rankTrainingAreaAssessments([]TrainingAreaAssessment{zeta, alpha}, false)
 	if ranked[0].Place != "alpha" || !ranked[0].Selected {
 		t.Fatalf("ranking = %+v, want alphabetical deterministic tie-break", ranked)
 	}
@@ -154,5 +154,36 @@ func TestBestKnownTrainingPlaceRespectsUnviableAssessment(t *testing.T) {
 	}
 	if choice, ok := bestKnownTrainingPlace(obs, known, []string{"weak route"}, ObjectiveCatalog{}); ok {
 		t.Fatalf("choice = %+v, want none: adapter measured the only area outside budget", choice)
+	}
+}
+
+// triage:1eeeb6df3daa9ca2 (run-27l863dhbtx8t2pctslx95xedx): an L17 Koffing owed
+// readiness after Brock losses. Every habitat near Pewter was outside the
+// campaign budget for the full target, yet each still delivered a level per
+// session, so Train was offered on arrival. The town ranking rejected them
+// anyway, judged preparation exhausted, waived the target and promoted the
+// fight; the retry then withheld Train on Route 2 and the planner commuted for
+// 400 rounds. An area is usable exactly when arriving would offer Train.
+func TestTrainingAreaRankingKeepsExecutableCampaignBand(t *testing.T) {
+	forest := testTrainingAreaAssessment("viridian forest", "viridian forest", 222, 300, 400, TrainingDirect, TrainingOutsideBudget)
+	forest.Estimate.XPPerEncounter, forest.Estimate.NextLevelEncounters = 37, 6
+	stalled := testTrainingAreaAssessment("route 1", "route 1", 374, 700, 200, TrainingDirect, TrainingOutsideBudget)
+	stalled.Estimate.XPPerEncounter, stalled.Estimate.NextLevelEncounters = 22, trainSessionBattleCeiling+1
+	areas := []TrainingAreaAssessment{stalled, forest}
+
+	if ranked := rankTrainingAreaAssessments(areas, false); ranked[0].Selected || ranked[1].Selected {
+		t.Fatalf("without an owed campaign an outside-budget band was selected: %+v", ranked)
+	}
+	ranked := rankTrainingAreaAssessments(areas, true)
+	if ranked[0].Place != "viridian forest" || !ranked[0].Selected || ranked[1].Selected {
+		t.Fatalf("campaign ranking = %+v, want the session-executable band selected", ranked)
+	}
+	if combatPreparationTrainingExhausted(Observation{TrainingAreaChoices: ranked}) {
+		t.Fatal("a town with an executable campaign band judged preparation exhausted")
+	}
+
+	viable := testTrainingAreaAssessment("route 2", "route 2", 40, 900, 200, TrainingDirect, TrainingViable)
+	if ranked := rankTrainingAreaAssessments(append(areas, viable), true); ranked[0].Place != "route 2" {
+		t.Fatalf("campaign ranking = %+v, want an in-budget area ahead of a multi-session band", ranked)
 	}
 }
