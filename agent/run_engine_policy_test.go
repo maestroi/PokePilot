@@ -150,6 +150,25 @@ func TestRunWatchdogShortStuckCountsMovesetChangeAsProgress(t *testing.T) {
 	}
 }
 
+// triage 09613d825e25fc2f: out of balls after a missed catch, the run sold
+// surplus one stack per objective in one mart tile to afford a restock. Each
+// sale changes the bag; six in a row must not trip the short stuck watchdog.
+func TestRunWatchdogShortStuckCountsBagChangeAsProgress(t *testing.T) {
+	bag := []Item{{"tm34", 1}, {"tm28", 1}, {"tm11", 1}, {"nugget", 1}, {"tm21", 1}, {"rare candy", 1}}
+	at := func(items []Item) Observation {
+		return Observation{Map: 152, X: 2, Y: 5, PartyCount: 2, Bag: append([]Item(nil), items...)}
+	}
+	policy := newRunWatchdogPolicy(Budget{StuckAfter: 3}, at(bag), NewKnowledge(nil))
+	for i := 1; i <= len(bag); i++ {
+		if got := policy.successfulObjective(at(bag[i-1:]), at(bag[i:]), true); got.Stop != StopUnset || got.ReplanReason != "" {
+			t.Fatalf("sale %d = %+v; want continue", i, got)
+		}
+	}
+	if !sameProgress(at(bag), at(bag)) {
+		t.Fatal("identical bag counted as progress")
+	}
+}
+
 func TestRunFailurePolicyStrategicFailureReplansOncePerStructuredState(t *testing.T) {
 	policy := newRunFailurePolicy(3)
 	obj := Objective{Kind: KindGoTo, Place: "route 1"}
