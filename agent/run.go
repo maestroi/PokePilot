@@ -486,6 +486,15 @@ func sameProgress(a, b Observation) bool {
 	if !slices.Equal(a.Events, b.Events) || !slices.Equal(a.Story, b.Story) {
 		return false
 	}
+	// A shop transaction changes the bag in place without moving the player.
+	// Selling surplus one stack per objective to afford a restock counted as
+	// "no change" and the short stuck watchdog killed a healthy run
+	// (triage 09613d825e25fc2f). Money is deliberately absent: the bag delta
+	// already witnesses every buy/sell/use, and finite inventory/money bound
+	// any churn (the long stagnation watchdog stays the outer ceiling).
+	if !slices.Equal(a.Bag, b.Bag) {
+		return false
+	}
 	// A taught TM/HM changes the party in place without moving the player.
 	// Counting a run of distinct move-teaching objectives (pre-boss prep)
 	// as "no change" made the short stuck watchdog kill a healthy run (#2619).
