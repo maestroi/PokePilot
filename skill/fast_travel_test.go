@@ -110,6 +110,29 @@ func TestEscapeTravelAllowedRejectsAgathaDespiteCemeteryTileset(t *testing.T) {
 	}
 }
 
+// A map script that switched battles off for the current cell re-arms the bit
+// during the escape fade, leaking it onto the landing map where a trainer
+// engagement softlocks (run-3kfp9hgnahaljtdxpl8uspo38).
+func TestEscapeTravelRefusedWhileMapScriptDisablesBattles(t *testing.T) {
+	mem := controllableFastTravelMem()
+	mem[sym.CurMap] = 0x3d
+	mem[sym.CurMapTileset] = 17 // CAVERN
+	mem[sym.LastBlackoutMap] = 0x0f
+	mem[sym.PartyCount] = 1
+	mem[sym.PartyMon1+sym.MonMoves] = digMoveID
+	mem[sym.StatusFlags4] |= noBattlesBit
+	if escapeTravelAllowed(&mem) {
+		t.Fatal("Dig/Escape Rope allowed while BIT_NO_BATTLES is set")
+	}
+	if got := chooseEmergencyEgress(&mem); got.Method != emergencyEgressNone {
+		t.Fatalf("emergency egress = %+v, want none", got)
+	}
+	mem[sym.StatusFlags4] &^= noBattlesBit
+	if !escapeTravelAllowed(&mem) {
+		t.Fatal("ordinary cavern cell unexpectedly rejects Dig/Escape Rope")
+	}
+}
+
 func TestEmergencyEgressPrefersDigOverEscapeRope(t *testing.T) {
 	mem := controllableFastTravelMem()
 	mem[sym.CurMap] = 0x3d

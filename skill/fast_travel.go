@@ -142,8 +142,20 @@ func outsideForFly(mem *state.Mem) bool {
 // escapeTravelAllowed mirrors ItemUseEscapeRope: the move/item works only in
 // the five declared tilesets, never in battle, and is explicitly disabled in
 // Agatha's room even though that room uses the otherwise-legal CEMETERY set.
+//
+// It is also refused while wStatusFlags4 BIT_NO_BATTLES is set: a map script
+// is holding battles off for the cell the player stands on (Mt. Moon B2F's
+// fossil area, Pokemon Tower 5F's purified zone). Dig/Escape Rope clear the
+// bit, but the map script still runs during the escape's fade and sets it
+// again, so it leaks onto the landing map. There NewBattle refuses every
+// battle, and the first trainer whose sight engages the player queues
+// wCurOpponent that can never start: the overworld loop retries it before
+// reading the joypad, a permanent softlock (MEASURED on
+// run-3kfp9hgnahaljtdxpl8uspo38: Dig out of the fossil area, Route 3
+// youngster). Walking off the cell lets the same script clear the bit.
 func escapeTravelAllowed(mem *state.Mem) bool {
-	if mem == nil || mem.U8(sym.CurMap) == agathasRoomMap || state.DecodeBattle(mem) != nil {
+	if mem == nil || mem.U8(sym.CurMap) == agathasRoomMap || state.DecodeBattle(mem) != nil ||
+		mem.U8(sym.StatusFlags4)&noBattlesBit != 0 {
 		return false
 	}
 	switch mem.U8(sym.CurMapTileset) {
